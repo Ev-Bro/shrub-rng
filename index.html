@@ -1,4 +1,258 @@
 <!DOCTYPE html>
+<!--
+==========================================================================================
+  SHRUB-RNG · HANDOFF NOTES FOR THE NEXT DEVELOPER OR AI AGENT
+==========================================================================================
+
+WHAT THIS IS
+  A single web page that writes random basslines and drum patterns straight into an
+  M-VAVE FM-1 synth running the SHRUB firmware, over Web MIDI SysEx.
+  - Bass: a 303-style bassline on LANE 1 of chosen sequences (SEQ 1-19), 1, 2 or 4 bars.
+  - Drums: random beats in the X0X drum patterns D1-D8 (16, 32 or 64 steps).
+  - Every feel control has a low and a high value. They start equal (one fixed value);
+    pulling them apart makes a range, and each sequence or pattern picks its own value in it.
+  Owner: Evan (GitHub Ev-Bro). Repo: github.com/Ev-Bro/shrub-rng (branch main).
+  Live: https://ev-bro.github.io/shrub-rng/ (GitHub Pages, deploy from main, root folder).
+  Pushing to main republishes the site in about a minute.
+
+  SHRUB itself: firmware + web editor at https://shrub.audio/editor/
+  User guide: https://shrub.audio/guide/ (drums, sequences, RND BASS, RND BEAT, memory).
+  Tested against SHRUB V2.18 on the FM-1 (December 2026). Firmware updates may change the
+  protocol: nothing here is an official spec; it was reverse-engineered (see CAPTURING).
+
+FILES (repo root)
+  index.html          THIS FILE. Self-contained: the bass script, the drum script and the
+                      page script are inlined below in three <script> blocks, in that order.
+                      This is what GitHub Pages serves.
+  shrub-rnd-bass.js   Standalone copy of the bass <script> block (for pasting into a console).
+  shrub-rnd-drums.js  Standalone copy of the drum <script> block.
+  shrub_seq.py        Python reference encoder for a bass lane + SysEx framing, with
+                      byte-for-byte asserts against an upload captured from the editor.
+                      Run: python3 shrub_seq.py   (prints "encoder matches ...")
+  README.md           User-facing summary + short protocol notes.
+  KEEP IN SYNC: if you change the logic in index.html, copy the changed <script> block to
+  the matching .js file (or the reverse). They were built by inlining the .js files into a
+  template; there is no build tool in the repo. A good first task: add a tiny build script
+  (e.g. build.py that inlines the .js files into index.html) or make index.html load the
+  .js files with <script src> (that works on GitHub Pages too; it only failed once when
+  the user downloaded index.html alone without the .js next to it).
+
+RUNNING / TESTING LOCALLY
+  - Web MIDI with SysEx needs a secure context AND a top-level page:
+      https://...  or  http://localhost  (python -m http.server 8000, then open
+      http://localhost:8000/). file:// may be refused. Inside an iframe or a preview pane
+      (VS Code Live Preview, Claude's file preview, claude.ai artifacts) it fails with
+      "Midi has been disabled in this document by permissions policy". Use a real tab.
+  - Chrome or Edge on desktop. iOS browsers have no Web MIDI. Firefox/Safari: not supported.
+  - Chrome asks for MIDI/SysEx permission once per site. To stop the prompt: site settings
+    (icon left of the address bar) > "MIDI device control & reprogram" > Allow.
+    A page cannot skip the prompt itself.
+  - The FM-1 must be plugged in over USB. On Windows a MIDI port can be held exclusively
+    by another program; other Chrome tabs (e.g. the SHRUB editor) share it fine.
+  - Without hardware: stub navigator.requestMIDIAccess with a fake FM-1 that answers every
+    SysEx message with an OK ack, e.g. (Playwright add_init_script, or paste in console
+    before the page scripts run):
+      window.__sent = [];
+      navigator.requestMIDIAccess = async () => {
+        const ls = [];
+        const inp = { name: 'M-VAVE FM-1', addEventListener: (t, f) => ls.push(f),
+                      removeEventListener: (t, f) => ls.splice(ls.indexOf(f), 1) };
+        const out = { name: 'M-VAVE FM-1', send: (d) => { window.__sent.push([...d]);
+          setTimeout(() => ls.forEach((f) => f({ data: new Uint8Array(
+            [0xF0, 0x22, 0x24, 0x35, 0x3F, d[5], 0x00, 0xF7]) })), 1); } };
+        return { inputs: new Map([[1, inp]]), outputs: new Map([[1, out]]) };
+      };
+    Then click the buttons and inspect window.__sent. shrubRndDrums({ dryRun: true })
+    returns the drum data without sending anything.
+  - After writing to the device, the SHRUB editor will NOT show the change (it keeps its
+    own copy). Reload the editor, Connect, choose "Device Preset" to read the FM-1's state.
+
+WHERE THINGS GO ON THE DEVICE
+  - Sequences and drum patterns live in the FM-1's CURRENT PRESET. Switching presets on
+    the unit switches the target. (During development the preset changed several times:
+    USER 119/120/121/122/123; always check which preset is loaded before writing.)
+  - Memory: a preset's sequences and drums share about 1459 bytes (the editor's SEQ tab
+    shows "a save takes N of 1459 bytes"). Guards in this page: bass refuses a set over
+    1300 bytes (SEQ_BUDGET) BEFORE sending anything; drums refuse over 1200 bytes. Rough
+    sizes: a bass lane is ~45 bytes per bar; 8 drum patterns x 16 steps ~ 250-400 bytes.
+    The guards are estimates: the device may still refuse (non-zero ack status) when both
+    are large. The real accounting is unknown.
+
+==========================================================================================
+  THE PROTOCOL (all reverse-engineered from the SHRUB editor's traffic)
+==========================================================================================
+
+FRAMING
+  Every message:  F0 22 24 35 <cmd> <counter> ... F7
+    cmd 0x2F = command; counter = 0-127, increments per message (wraps), echoed in the ack.
+  Ack from FM-1:  F0 22 24 35 3F <same counter> <status> ... F7
+    status 00 = OK. Non-zero = refused (status 01 seen for malformed sequence data; the
+    editor then shows "FM-1 lanes: bad arguments"). The device validates content, so a
+    wrong length/format is rejected at the COMMIT step, not silently stored.
+  This page sends one message at a time and waits for its ack (1500 ms timeout).
+  Counters used: bass starts at 0x50, drums at 0x60 (any value works; just match acks).
+
+  Multi-byte numbers are 7-bit little-endian groups: n -> [n & 7F, (n>>7) & 7F, ...]
+    length/offset: 2 groups. CRC: 5 groups (a 32-bit value).
+  Data is MIDI "8-to-7" packed: for every 7 raw bytes send 1 MSB byte then the 7 bytes with
+    bit 7 cleared. In the MSB byte, bit j (j = 0..6) is bit 7 of the j-th byte that follows
+    (LSB-first). A short final group is fine.
+  CRC = standard CRC-32 (zlib/IEEE, poly 0xEDB88320) of the RAW (unpacked) data.
+  Raw data is sent in chunks of at most 200 bytes (the editor does this), each chunk with
+  its own offset; the header announces the total length.
+
+COMMANDS USED BY THIS PAGE (all after F0 22 24 35 2F <counter>)
+  0E <seq>                              select sequence (0 = SEQ 1 ... 18 = SEQ 19)
+  0D 00 <seq> <len:2> <crc:5>           sequence upload: header
+  0D 01 <offset:2> <packed data>        sequence upload: data chunk
+  0D 02                                 sequence upload: commit
+  12 00 <len:2> <crc:5>                 drums upload: header (no pattern number: one
+                                        upload holds all 8 patterns)
+  12 01 <offset:2> <packed data>        drums upload: data chunk
+  12 02                                 drums upload: commit
+  Bass flow per sequence: 0E seq, 0D 00, 0D 01 (x chunks), 0D 02. At the end: 0E 00 so the
+  FM-1 finishes on SEQ 1 (the user asked for that).
+
+OTHER TRAFFIC SEEN FROM THE EDITOR (not used here; meaning partly unknown)
+  F0 7D 53 52 01 01 F7        sent every ~2 s; FM-1 answers F0 7D 53 52 01 01 53 ...
+                              (different manufacturer id 7D; looks like a keep-alive/ID)
+  2F n 21                     editor poll every ~2 s
+  20 01 / 22 0D 00 00 / 25 .. reads on connect (25 n <offset> 00 0C reads 12-byte blocks of
+                              the preset; reading the device's drums/sequences back would
+                              start here: needed for "only change the patterns I picked")
+  2F n 0F 0B, 10 11 00 00, 11 17, 27 03, 2F n 14 00, 2D, 16 14, 0C <i> 00 00 (i = 0..0x12)
+                              connect-time setup; unknown
+  23 n ...                    long messages around drum edits (probably kit/drum params)
+  Fn 46 ... (from the FM-1)   state/screen mirror messages; unknown
+  B0..BF 7B 00                all-notes-off on every channel at connect
+
+SEQUENCE DATA (raw, before packing) = one bass lane
+  01 69 00 01 00              sequence header. 0x69 = 105 = the FM-1 tempo when captured
+                              (the page sends bpm=105; unclear if the device uses it).
+                              "00 01 00" probably lane count/mask = lane 1 only.
+                              The upload REPLACES the whole sequence, so other lanes of
+                              that sequence are removed. Only lane 1 is written.
+  03                          lane flags: 0x03 = notes lane + BASS (303 bass voice).
+                              An empty NOTES lane was seen as "00 C0 00".
+  40 | log2(bars)             0x40 = 1 bar, 0x41 = 2 bars, 0x42 = 4 bars (confirmed from
+                              the editor). The editor also allows 8/16/32/64/128 bars and
+                              odd lengths in 1/16s: encoding for those not checked.
+                              NOTE: writing 128 as a plain length here was REJECTED.
+  <count varint>              number of notes (LEB128 varint)
+  per note, in time order:
+    <dt varint>               ticks since the previous note (first: since 0).
+                              24 ticks per 1/16 step, 384 per bar.
+    <zigzag varint>           zigzag-encoded DELTA of a 16-bit value from the previous
+                              note's value (first: from 0). zigzag(n) = n>=0 ? 2n : -2n-1.
+                              value = (gate << 8) | 0x80 | midi_note
+                              gate 2 = normal note, gate 4 = long note / slide into the
+                              next note (only 2 and 4 observed). 0x80 always set.
+  <velocity> x count          0x64 = normal, 0x7F = accent (one byte per note, same order)
+  Example (captured, SEQ 3): 01 69 00 01 00 03 40 07 00 D2 0A 48 E8 07 18 E7 07 30 18 48
+    17 60 80 08 18 E7 07 64 64 64 7F 64 7F 7F  = F1, F0(slide), F1, F2(acc), F1,
+    F1(slide, acc), F2(acc) at steps 1, 4, 5, 7, 10, 14, 15. CRC 0x32D537F2.
+  Note names: SHRUB calls MIDI 36 "C1", so F1 = 41 (root picker uses this naming).
+
+DRUM DATA (raw, before packing) = all 8 patterns D1-D8 in one blob
+  01 <current pattern 0-7> 00 04 02 00
+                              header. "04 02" copied from the device (probably CHAIN N=4
+                              ("4P" in the editor) and something else); 00 = chain OFF?
+                              This page always sends current pattern = 0.
+  then 8 times (D1..D8):
+    <length> <count>          length in steps (16, 32, 64; the device allows 1-64),
+                              count = number of steps that have hits
+    count x <step> <mask lo> <mask hi>
+                              step 0-based; 16-bit mask, little-endian:
+                              bit 0 KICK 1   1 KICK 2   2 SNARE 1   3 CLAP
+                                  4 SNARE 2  5 LO TOM   6 CL HAT    7 HI TOM
+                                  8 COWBELL  9 FM PERC  10 OP HAT   11 RIDE
+                              bit 12 = ACCENT for the step (confirmed: the editor shows
+                              the accent mark). Bits 13-15 unseen.
+    an empty pattern is just "10 00" (16 steps, 0 hits)
+  <lock count> then 4 bytes per parameter lock:
+    (0x80 | pattern << 4 | voice), step, parameter, value
+    parameter 00 seen with pitch-like values on toms (probably TRANS / knob 1);
+    parameter 04 seen with small values (0x0C-0x0F) on ride/FM perc: unknown (CHANCE?
+    VELO?). The guide says up to 64 locks; CHANCE (100%..5% or 1:2..8:8) and per-step
+    VELO are not decoded yet. This page sends 0 locks, so it removes existing locks.
+  Because one upload holds all 8 patterns, patterns the user didn't choose are sent EMPTY
+  (cleared). The kit and drum sounds are NOT part of this blob and are untouched.
+  Verified: an upload of hand-built data appeared correctly in the editor's DRUMS tab.
+
+==========================================================================================
+  THE CODE (three <script> blocks below)
+==========================================================================================
+
+1) BASS: window.shrubRndBass(options) -> Promise<string report>
+   options: seqs (0-based array, default all 19), style ('classic' | 'chicago' |
+   'techno' | 'hypnotic' | 'funk' | 'minimal' | 'random' = per sequence), root (MIDI),
+   scale ('minor' | 'minor_pent' | 'phrygian' | 'dorian' | 'major'),
+   density / accent / slide / octave (0-1 number, or [low, high] range picked per
+   sequence; omitted = the genre's own feel from window.SHRUB_FEELS),
+   bars (1 | 2 | 4, or [low, high] -> each sequence gets 1, 2 or 4 within it), bpm, port.
+   Builds every line first, checks the memory budget, THEN sends.
+   Generators: STYLES[name].gen(feel) returns one bar (16 steps) of
+   { step, note, slide, acc }. Multi-bar: bar 1 is the phrase; later bars repeat it or
+   replace the second half; the last bar may turn around in its final beat.
+   A slide is cleared if no note follows on the very next step.
+   The genre names copy the SHRUB editor's RND BASS menu (Classic, Chicago, Techno,
+   Hypnotic, Funk, Minimal); the editor's own generator runs inside its WASM engine and
+   was NOT copied: these patterns are this page's own.
+
+2) DRUMS: window.shrubRndDrums(options) -> Promise<string report>
+   options: patterns (0-based, default all 8), style (window.SHRUB_DRUM_STYLES:
+   house | techno | electro | breaks | dnb | hiphop | minimal, or 'random' per pattern),
+   length (16 | 32 | 64, or [low, high]), density (extra hits) / accent / hats (hat
+   variation) / fills (0-1 or [low, high]; defaults window.SHRUB_DRUM_FEELS), port,
+   dryRun (true = return { data, report } without sending).
+   BAR[name](feel) returns 16 masks; longer patterns repeat it with partial re-rolls,
+   then accents (weighted to the backbeat) and an optional 4-step fill at the end.
+
+3) PAGE: panel() builds each column's feel sliders (low + high per knob, equal by
+   default; untouched = send nothing so the genre's own feel is used; touched = send a
+   number when equal, [low, high] when different). pairValue() does the same for the
+   bars/length selects. parseList() turns "1-19" or "1,4,7" into 0-based numbers.
+
+==========================================================================================
+  CAPTURING MORE OF THE PROTOCOL (how all of the above was found)
+==========================================================================================
+  Open https://shrub.audio/editor/ in Chrome, connect the FM-1 (Connect FM-1/SMK, then
+  "Device Preset" to avoid overwriting the device), then run this in the DevTools console
+  BEFORE doing the action you want to study (a page reload removes it):
+      window.__midiLog = [];
+      const hex = (d) => Array.from(d, (b) => b.toString(16).padStart(2, '0')).join(' ');
+      MIDIOutput.prototype.__orig ??= MIDIOutput.prototype.send;
+      MIDIOutput.prototype.send = function (d, t) {
+        window.__midiLog.push({ t: performance.now(), dir: 'OUT', hex: hex(d) });
+        return MIDIOutput.prototype.__orig.call(this, d, t); };
+      const acc = await navigator.requestMIDIAccess({ sysex: true });
+      for (const i of acc.inputs.values()) i.addEventListener('midimessage',
+        (e) => window.__midiLog.push({ t: performance.now(), dir: 'IN', hex: hex(e.data) }));
+  Do ONE known action at a time (e.g. set a step's CHANCE to 50%), wait a few seconds,
+  then read window.__midiLog, ignoring the keep-alives (F0 7D 53 52 ..., 2F n 21).
+  Decode: unpack the 0D/12 data chunks (8-to-7, LSB-first), check the CRC-32, and diff
+  against a previous capture. Known-content edits make the bytes easy to map.
+  The editor batches edits (one upload after a short pause), so space actions out.
+
+==========================================================================================
+  KNOWN GAPS AND IDEAS BACKLOG (discussed with the user, not built yet)
+==========================================================================================
+  - Read the FM-1 first (decode the 25 read commands) so drums only change the chosen
+    patterns and bass can skip locked sequences.
+  - Decode drum CHANCE / per-step VELO / parameter locks (one capture each).
+  - Decode parameter (automation) lanes, e.g. a filter-cutoff lane on lane 2 for bass.
+  - More note lengths / gates (only 2 and 4 seen), rests and ghost notes.
+  - "Evolve" mode: each sequence mutates the previous one so SEQ 1->19 develops.
+  - Chord progressions: move the root across sequences or bars (e.g. i-VI-III-VII).
+  - Generate bass and drums together so the bass locks to (or dodges) the kick.
+  - Drum sets with roles: D1-D4 grooves, D7 breakdown, D8 fill, plus PATCHAIN.
+  - Browser preview (Web Audio) before sending; lock favourites; seeds to reproduce a set.
+  - Memory: show a live byte estimate instead of only refusing oversize sets.
+  User preferences seen so far: wants things scripted rather than clicked in the editor,
+  wants control (sliders, ranges) but simple UI (no extra checkboxes), and finishes
+  sequences on SEQ 1.
+==========================================================================================
+-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
