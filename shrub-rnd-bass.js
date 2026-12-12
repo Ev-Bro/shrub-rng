@@ -6,6 +6,15 @@
 // Each sequence is replaced by a single 1-bar BASS lane (lane 1 only). Finishes with SEQ 1 selected.
 // Styles mirror the names in the SHRUB editor's RND BASS menu; the patterns are this script's own take on them.
 window.SHRUB_STYLES = ['classic', 'chicago', 'techno', 'hypnotic', 'funk', 'minimal'];
+// each genre's default feel (0-1): how busy, how often accents, slides and octave jumps
+window.SHRUB_FEELS = {
+  classic: { density: 0.75, accent: 0.25, slide: 0.2, octave: 0.2 },
+  chicago: { density: 0.85, accent: 0.3, slide: 0.3, octave: 0.35 },
+  techno: { density: 0.9, accent: 0.3, slide: 0.08, octave: 0.3 },
+  hypnotic: { density: 0.7, accent: 0.2, slide: 0.15, octave: 0.25 },
+  funk: { density: 0.65, accent: 0.35, slide: 0.25, octave: 0.25 },
+  minimal: { density: 0.4, accent: 0.15, slide: 0.05, octave: 0.1 },
+};
 
 window.shrubRndBass = async function ({
   seqs = [...Array(19).keys()],     // 0-based: 0 = SEQ 1 ... 18 = SEQ 19
@@ -35,19 +44,19 @@ window.shrubRndBass = async function ({
   // each style: its default feel, and how it lays notes onto the 16 steps
   const STYLES = {
     classic: {
-      feel: { density: 0.75, accent: 0.25, slide: 0.2, octave: 0.2 },
+      feel: window.SHRUB_FEELS.classic,
       gen: (f) => steps((s) => !s || chance(f.density + (s % 4 === 0 ? 0.15 : -0.1)), () => pitch(f), (s) => chance(f.accent)),
     },
     chicago: {   // acid house: busy 16ths, root-heavy, lots of octave jumps and slides
-      feel: { density: 0.85, accent: 0.3, slide: 0.3, octave: 0.35 },
+      feel: window.SHRUB_FEELS.chicago,
       gen: (f) => steps((s) => !s || chance(f.density), () => pitch(f, 0.55), (s) => chance(s % 2 ? f.accent * 1.4 : f.accent * 0.6)),
     },
     techno: {    // driving, almost all root, accents on the off-beats, few slides
-      feel: { density: 0.9, accent: 0.3, slide: 0.08, octave: 0.3 },
+      feel: window.SHRUB_FEELS.techno,
       gen: (f) => steps((s) => !s || chance(f.density), () => pitch(f, 0.75, fifthish), (s) => s % 4 === 2 ? chance(Math.min(1, f.accent * 2.5)) : chance(f.accent * 0.3)),
     },
     hypnotic: {  // a short motif repeated across the bar (3-8 steps long, so it can roll against the beat)
-      feel: { density: 0.7, accent: 0.2, slide: 0.15, octave: 0.25 },
+      feel: window.SHRUB_FEELS.hypnotic,
       gen: (f) => {
         const len = pick([3, 4, 5, 6, 8]);
         const motif = Array.from({ length: len }, (_, i) => (!i || chance(f.density)) ? { note: pitch(f, 0.5), acc: chance(f.accent) } : null);
@@ -55,14 +64,14 @@ window.shrubRndBass = async function ({
       },
     },
     funk: {      // syncopated: weight on the "e" and "a" 16ths, more movement through the scale
-      feel: { density: 0.65, accent: 0.35, slide: 0.25, octave: 0.25 },
+      feel: window.SHRUB_FEELS.funk,
       gen: (f) => {
         const hot = new Set([0, 3, 6, 7, 10, 11, 14]);
         return steps((s) => !s || chance(hot.has(s) ? Math.min(1, f.density + 0.25) : f.density - 0.3), () => pitch(f, 0.3), (s) => chance(hot.has(s) ? f.accent : f.accent * 0.4));
       },
     },
     minimal: {   // sparse root and fifth, off-beat leaning, hardly any slides
-      feel: { density: 0.4, accent: 0.15, slide: 0.05, octave: 0.1 },
+      feel: window.SHRUB_FEELS.minimal,
       gen: (f) => steps((s) => !s || chance(s % 4 === 2 ? f.density + 0.3 : f.density - 0.1), () => pitch(f, 0.65, fifthish), () => chance(f.accent)),
     },
   };

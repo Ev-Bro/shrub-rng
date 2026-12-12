@@ -32,13 +32,13 @@ Genres follow the names in the SHRUB editor's RND BASS menu; the patterns are th
     <option value="random">Random (per sequence)</option>
   </select>
 </label>
-<label>Use the genre's own feel <input id="genreFeel" type="checkbox" checked style="width:auto"></label>
-<fieldset id="feel" disabled style="border:1px solid #444; border-radius:6px">
-  <legend>Feel</legend>
-  <label>Density <input id="density" type="range" min="0.3" max="1" step="0.05" value="0.75"></label>
-  <label>Accent chance <input id="accent" type="range" min="0" max="1" step="0.05" value="0.25"></label>
-  <label>Slide chance <input id="slide" type="range" min="0" max="1" step="0.05" value="0.2"></label>
-  <label>Octave jump chance <input id="octave" type="range" min="0" max="1" step="0.05" value="0.2"></label>
+<fieldset style="border:1px solid #444; border-radius:6px">
+  <legend>Feel <span id="feelNote" style="opacity:.7; font-size:13px"></span></legend>
+  <label>Density <span><output id="densityOut"></output> <input id="density" type="range" min="0.2" max="1" step="0.05" value="0.75"></span></label>
+  <label>Accent chance <span><output id="accentOut"></output> <input id="accent" type="range" min="0" max="1" step="0.05" value="0.25"></span></label>
+  <label>Slide chance <span><output id="slideOut"></output> <input id="slide" type="range" min="0" max="1" step="0.05" value="0.2"></span></label>
+  <label>Octave jump chance <span><output id="octaveOut"></output> <input id="octave" type="range" min="0" max="1" step="0.05" value="0.2"></span></label>
+  <button id="reset" type="button" style="margin-top:4px; background:#3a424b; color:inherit">Reset to genre feel</button>
 </fieldset>
 
 <button id="go">Generate &amp; send</button>
@@ -53,6 +53,15 @@ Genres follow the names in the SHRUB editor's RND BASS menu; the patterns are th
 // Each sequence is replaced by a single 1-bar BASS lane (lane 1 only). Finishes with SEQ 1 selected.
 // Styles mirror the names in the SHRUB editor's RND BASS menu; the patterns are this script's own take on them.
 window.SHRUB_STYLES = ['classic', 'chicago', 'techno', 'hypnotic', 'funk', 'minimal'];
+// each genre's default feel (0-1): how busy, how often accents, slides and octave jumps
+window.SHRUB_FEELS = {
+  classic: { density: 0.75, accent: 0.25, slide: 0.2, octave: 0.2 },
+  chicago: { density: 0.85, accent: 0.3, slide: 0.3, octave: 0.35 },
+  techno: { density: 0.9, accent: 0.3, slide: 0.08, octave: 0.3 },
+  hypnotic: { density: 0.7, accent: 0.2, slide: 0.15, octave: 0.25 },
+  funk: { density: 0.65, accent: 0.35, slide: 0.25, octave: 0.25 },
+  minimal: { density: 0.4, accent: 0.15, slide: 0.05, octave: 0.1 },
+};
 
 window.shrubRndBass = async function ({
   seqs = [...Array(19).keys()],     // 0-based: 0 = SEQ 1 ... 18 = SEQ 19
@@ -82,19 +91,19 @@ window.shrubRndBass = async function ({
   // each style: its default feel, and how it lays notes onto the 16 steps
   const STYLES = {
     classic: {
-      feel: { density: 0.75, accent: 0.25, slide: 0.2, octave: 0.2 },
+      feel: window.SHRUB_FEELS.classic,
       gen: (f) => steps((s) => !s || chance(f.density + (s % 4 === 0 ? 0.15 : -0.1)), () => pitch(f), (s) => chance(f.accent)),
     },
     chicago: {   // acid house: busy 16ths, root-heavy, lots of octave jumps and slides
-      feel: { density: 0.85, accent: 0.3, slide: 0.3, octave: 0.35 },
+      feel: window.SHRUB_FEELS.chicago,
       gen: (f) => steps((s) => !s || chance(f.density), () => pitch(f, 0.55), (s) => chance(s % 2 ? f.accent * 1.4 : f.accent * 0.6)),
     },
     techno: {    // driving, almost all root, accents on the off-beats, few slides
-      feel: { density: 0.9, accent: 0.3, slide: 0.08, octave: 0.3 },
+      feel: window.SHRUB_FEELS.techno,
       gen: (f) => steps((s) => !s || chance(f.density), () => pitch(f, 0.75, fifthish), (s) => s % 4 === 2 ? chance(Math.min(1, f.accent * 2.5)) : chance(f.accent * 0.3)),
     },
     hypnotic: {  // a short motif repeated across the bar (3-8 steps long, so it can roll against the beat)
-      feel: { density: 0.7, accent: 0.2, slide: 0.15, octave: 0.25 },
+      feel: window.SHRUB_FEELS.hypnotic,
       gen: (f) => {
         const len = pick([3, 4, 5, 6, 8]);
         const motif = Array.from({ length: len }, (_, i) => (!i || chance(f.density)) ? { note: pitch(f, 0.5), acc: chance(f.accent) } : null);
@@ -102,14 +111,14 @@ window.shrubRndBass = async function ({
       },
     },
     funk: {      // syncopated: weight on the "e" and "a" 16ths, more movement through the scale
-      feel: { density: 0.65, accent: 0.35, slide: 0.25, octave: 0.25 },
+      feel: window.SHRUB_FEELS.funk,
       gen: (f) => {
         const hot = new Set([0, 3, 6, 7, 10, 11, 14]);
         return steps((s) => !s || chance(hot.has(s) ? Math.min(1, f.density + 0.25) : f.density - 0.3), () => pitch(f, 0.3), (s) => chance(hot.has(s) ? f.accent : f.accent * 0.4));
       },
     },
     minimal: {   // sparse root and fifth, off-beat leaning, hardly any slides
-      feel: { density: 0.4, accent: 0.15, slide: 0.05, octave: 0.1 },
+      feel: window.SHRUB_FEELS.minimal,
       gen: (f) => steps((s) => !s || chance(s % 4 === 2 ? f.density + 0.3 : f.density - 0.1), () => pitch(f, 0.65, fifthish), () => chance(f.accent)),
     },
   };
@@ -211,12 +220,30 @@ window.shrubRndBass = async function ({
     return Array.from({ length: (b || a) - a + 1 }, (_, i) => a + i);
   }))].filter((n) => n >= 1 && n <= 19).map((n) => n - 1);
 
-  $('genreFeel').onchange = () => { $('feel').disabled = $('genreFeel').checked; };
+  // Sliders follow the chosen genre until you move one; then your values are sent.
+  // With Random and untouched sliders, each sequence uses its own genre's feel.
+  const KNOBS = ['density', 'accent', 'slide', 'octave'];
+  let touched = false;
+  const show = () => {
+    for (const k of KNOBS) $(k + 'Out').textContent = Math.round($(k).value * 100) + '%';
+    const random = $('style').value === 'random';
+    $('feelNote').textContent = touched ? '(your settings)' : random ? '(each genre uses its own)' : '(genre default)';
+  };
+  const loadGenre = () => {
+    const f = SHRUB_FEELS[$('style').value] || SHRUB_FEELS.classic;
+    for (const k of KNOBS) $(k).value = f[k];
+    touched = false;
+    show();
+  };
+  for (const k of KNOBS) $(k).oninput = () => { touched = true; show(); };
+  $('style').onchange = () => { if (!touched) loadGenre(); else show(); };
+  $('reset').onclick = loadGenre;
+  loadGenre();
 
   $('go').onclick = async () => {
     $('go').disabled = true;
     $('log').textContent = 'Sending…';
-    const own = !$('genreFeel').checked;
+    const own = touched;
     try {
       $('log').textContent = await shrubRndBass({
         seqs: parseSeqs($('seqs').value),
