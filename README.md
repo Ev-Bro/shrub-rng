@@ -35,7 +35,7 @@ Worked out by recording the SHRUB editor's MIDI traffic. Not an official spec; i
 - Upload a sequence: header `0D 00 <seq> <length, 2×7-bit> <CRC-32, 5×7-bit little-endian>`, then data `0D 01 <offset, 2×7-bit> <bytes, MIDI 8-to-7 packed>`, then commit `0D 02`.
 - One bass lane: `01 <bpm> 00 01 00 03 <0x40 | log2(bars)> <note count>`, then per note a varint tick delta (24 ticks per 1/16 step) and a zigzag varint delta of `gate << 8 | 0x80 | midi note` (gate 2 = normal, 4 = slide), then one velocity byte per note (`0x64` normal, `0x7F` accent).
 
-The genre names come from the SHRUB editor's RND BASS menu; the patterns here are this project's own, not the editor's generator.
+Genre names match the SHRUB editor's RND BASS menu, but this project makes its own basslines; it doesn't use SHRUB's generator (which lives in the editor's compiled shrub.wasm and on the device). See the notes at the top of index.html.
 
 ### Drums
 

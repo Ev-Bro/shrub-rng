@@ -123,7 +123,25 @@ OTHER TRAFFIC SEEN FROM THE EDITOR (not used here; meaning partly unknown)
   2F n 0F 0B, 10 11 00 00, 11 17, 27 03, 2F n 14 00, 2D, 16 14, 0C <i> 00 00 (i = 0..0x12)
                               connect-time setup; unknown
   23 n ...                    long messages around drum edits (probably kit/drum params)
-  Fn 46 ... (from the FM-1)   state/screen mirror messages; unknown
+  F0 22 24 35 46 <row> ...    FROM the FM-1: screen/state mirror. Carries screen text, e.g.
+                              "SEQ 5" and "DENSITY" while rolling RND BASS on the device.
+  F0 22 24 35 31 <n> ...      FROM the FM-1 every ~2 s: status, includes the preset name
+                              in ASCII (e.g. "INIT").
+  F0 22 24 35 44 <a> <b> F7   FROM the FM-1: "sequences changed" notice, sent right after
+                              the user rolled RND BASS on the device (seen: 44 64 09).
+  2F n 0C <seq> <offset:2>    READ a sequence from the FM-1 (editor sends it after a 44
+                              notice; offset 00 00). Reply:
+                              F0 22 24 35 3F n 00 0C <seq> <b1> <b2> <total len:2>
+                              <offset:2> <packed data> F7
+                              where the data is the same sequence format as uploads
+                              (seen: 3F 54 00 0C 04 64 09 29 00 00 00 + packed
+                              "01 69 00 01 00 03 40 0A ..." = SEQ 5, 41 bytes, 10 notes).
+                              b1 b2 matched the 44 notice (64 09): maybe a change counter.
+                              Long sequences probably need several reads at offsets.
+                              NOT YET USED BY THIS PAGE. This is the way to READ the
+                              device (keep unchosen drum patterns, skip locked sequences).
+                              The drum read is still unknown (try 2F n 13 or similar, or
+                              capture the editor connecting with "Device Preset").
   B0..BF 7B 00                all-notes-off on every channel at connect
 
 SEQUENCE DATA (raw, before packing) = one bass lane
@@ -214,6 +232,36 @@ DRUM DATA (raw, before packing) = all 8 patterns D1-D8 in one blob
    bars/length selects. parseList() turns "1-19" or "1,4,7" into 0-based numbers.
 
 ==========================================================================================
+  SHRUB'S OWN RND BASS / RND BEAT (the user wants these; decision still open)
+==========================================================================================
+  - On the device: SEQ page, BASS lane (SEQ + GLO turns a note lane into BASS),
+    hold SEL + turn ALGORITHM right = roll; ALGORITHM left or knob 2 = style; knob 1 =
+    density 25-100%. Drums: DRUMS page, hold SEL + turn ALGORITHM = RND BEAT.
+  - There is NO SysEx "roll" command that we know of. Captured: rolling on the device makes
+    the FM-1 send a 44 notice, then the editor READS the sequence (0C). The editor's own
+    RND BASS button generates in the browser and uploads normal note data (0D 00/01/02);
+    RND BEAT likewise uploads a full drum blob (12 00/01/02).
+  - The editor's generator: engine.js has randomizeBass(lane, style, density, seed), where
+    seed defaults to Math.random() * 0xFFFFFFFF and the work is done by an export of
+    shrub.wasm (SHRUB's compiled engine, probably the same code as the firmware). The
+    recipe is not readable source. Style index order in the editor menu: 0 Classic,
+    1 Chicago, 2 Techno, 3 Hypnotic, 4 Funk, 5 Minimal; density menu: 35, 50, 65, 75, 85,
+    100 (%). The editor's drum BEATS menu has its own styles (e.g. "Drum & Bass, 16
+    steps").
+  - Options discussed with the user:
+    A) A script/bookmarklet that runs ON shrub.audio/editor and clicks the editor's own
+       controls per sequence (select SEQ key, double-click lane 1 = NOTES, BASS button,
+       style + density selects (title "RND BASS 303 style" / "RND BASS note density"),
+       lane length menu (1/2/4/8... BARS), RND BASS button; DRUMS tab: D1-D8, BEATS menu,
+       RND BEAT). Real SHRUB output, but lives on shrub.audio and breaks if its UI changes.
+       Gotcha seen: the clip strip wraps to a second row after ~12 clips and shifts the
+       layout, so click by element (button text/title), never by screen position.
+    B) Keep improving this page's own generators, adding device reads.
+    C) Ask the SHRUB developer for a SysEx "roll RND BASS on SEQ n" command, or permission
+       to use shrub.wasm in this page (do not copy shrub.wasm into this public repo
+       without permission).
+
+==========================================================================================
   CAPTURING MORE OF THE PROTOCOL (how all of the above was found)
 ==========================================================================================
   Open https://shrub.audio/editor/ in Chrome, connect the FM-1 (Connect FM-1/SMK, then
@@ -237,8 +285,8 @@ DRUM DATA (raw, before packing) = all 8 patterns D1-D8 in one blob
 ==========================================================================================
   KNOWN GAPS AND IDEAS BACKLOG (discussed with the user, not built yet)
 ==========================================================================================
-  - Read the FM-1 first (decode the 25 read commands) so drums only change the chosen
-    patterns and bass can skip locked sequences.
+  - Read the FM-1 first (sequence read 0C is known, see above; drum read still to find)
+    so drums only change the chosen patterns and bass can skip locked sequences.
   - Decode drum CHANCE / per-step VELO / parameter locks (one capture each).
   - Decode parameter (automation) lanes, e.g. a filter-cutoff lane on lane 2 for bass.
   - More note lengths / gates (only 2 and 4 seen), rests and ghost notes.
@@ -289,7 +337,7 @@ DRUM DATA (raw, before packing) = all 8 patterns D1-D8 in one blob
 <section class="col" id="bass">
 <h2>Bass</h2>
 <p class="intro">Writes a random 303-style bassline to lane 1 of each chosen sequence on the FM-1, then selects SEQ 1.
-Genres follow the names in the SHRUB editor's RND BASS menu; the patterns are this page's own.</p>
+Genre names match the SHRUB editor's RND BASS menu, but this page makes its own basslines; it doesn't use SHRUB's generator.</p>
 <label>Sequences (e.g. 1-19 or 1,4,7) <input id="seqs" value="1-19"></label>
 <label>Root note <select id="root"></select></label>
 <label>Scale
