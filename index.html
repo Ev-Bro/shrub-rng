@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SHRUB random bass &amp; drums</title>
 <style>
   body { font: 15px system-ui, sans-serif; background: #1d2126; color: #e6e6e6; max-width: 1120px; margin: 40px auto; padding: 0 16px; }
@@ -9,29 +10,41 @@
   h2 { color: #8fc34a; font-size: 18px; margin: 0 0 8px; }
   .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
   .col { background: #22272d; border: 1px solid #333; border-radius: 10px; padding: 20px; min-width: 0; }
-  .col p { min-height: 4.6em; }
-  @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .col p { min-height: 0; } }
-  @media (max-width: 480px) { input, select { width: 150px; } }
-  label { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; }
+  .col > p.intro { min-height: 4.6em; }
+  label, .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 10px 0; }
   input, select { width: 180px; background: #2b3138; color: inherit; border: 1px solid #444; padding: 4px 6px; border-radius: 4px; }
+  input[type=checkbox] { width: auto; }
+  .pair { display: flex; gap: 6px; align-items: center; }
+  .pair select, .pair input[type=range] { width: 120px; }
+  .pair .hi { display: none; }
+  .ranged .pair .hi { display: inline-block; }
+  .ranged .pair select, .ranged .pair input[type=range] { width: 88px; }
+  output { min-width: 5.5em; text-align: right; font-variant-numeric: tabular-nums; }
+  fieldset { border: 1px solid #444; border-radius: 6px; }
+  legend span { opacity: .7; font-size: 13px; }
+  .hint { font-size: 13px; opacity: .7; margin: -4px 0 8px; }
   button { margin-top: 14px; padding: 10px 18px; font-weight: 600; background: #8fc34a; color: #111; border: 0; border-radius: 6px; cursor: pointer; }
+  button.quiet { margin-top: 4px; background: #3a424b; color: inherit; }
   button:disabled { opacity: .5; cursor: default; }
   pre { background: #121519; padding: 12px; border-radius: 6px; min-height: 60px; white-space: pre-wrap; }
+  @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .col > p.intro { min-height: 0; } }
+  @media (max-width: 480px) { input, select { width: 150px; } .ranged .pair select, .ranged .pair input[type=range] { width: 70px; } }
 </style>
 </head>
 <body>
 <h1>SHRUB random bass &amp; drums</h1>
 <div class="cols">
-<section class="col">
-<h2>Bass</h2>
-<p>Writes a random 303-style bassline to lane 1 of each chosen sequence on the FM-1, then selects SEQ 1.
-Genres follow the names in the SHRUB editor's RND BASS menu; the patterns are this page's own.</p>
 
+<section class="col" id="bass">
+<h2>Bass</h2>
+<p class="intro">Writes a random 303-style bassline to lane 1 of each chosen sequence on the FM-1, then selects SEQ 1.
+Genres follow the names in the SHRUB editor's RND BASS menu; the patterns are this page's own.</p>
 <label>Sequences (e.g. 1-19 or 1,4,7) <input id="seqs" value="1-19"></label>
-<label>Root note (MIDI, 41 = F1) <input id="root" type="number" min="0" max="127" value="41"></label>
+<label>Root note <select id="root"></select></label>
 <label>Scale
   <select id="scale">
-    <option>minor</option><option>minor_pent</option><option>phrygian</option><option>dorian</option><option>major</option>
+    <option value="minor">Minor</option><option value="minor_pent">Minor pentatonic</option><option value="phrygian">Phrygian</option>
+    <option value="dorian">Dorian</option><option value="major">Major</option>
   </select>
 </label>
 <label>Genre
@@ -41,42 +54,38 @@ Genres follow the names in the SHRUB editor's RND BASS menu; the patterns are th
     <option value="random">Random (per sequence)</option>
   </select>
 </label>
-<fieldset style="border:1px solid #444; border-radius:6px">
-  <legend>Feel <span id="feelNote" style="opacity:.7; font-size:13px"></span></legend>
-  <label>Density <span><output id="densityOut"></output> <input id="density" type="range" min="0.2" max="1" step="0.05" value="0.75"></span></label>
-  <label>Accent chance <span><output id="accentOut"></output> <input id="accent" type="range" min="0" max="1" step="0.05" value="0.25"></span></label>
-  <label>Slide chance <span><output id="slideOut"></output> <input id="slide" type="range" min="0" max="1" step="0.05" value="0.2"></span></label>
-  <label>Octave jump chance <span><output id="octaveOut"></output> <input id="octave" type="range" min="0" max="1" step="0.05" value="0.2"></span></label>
-  <button id="reset" type="button" style="margin-top:4px; background:#3a424b; color:inherit">Reset to genre feel</button>
+<label>Use ranges <input id="bRange" type="checkbox"></label>
+<p class="hint">With ranges on, each sequence picks its own bars and feel between the low and high values.</p>
+<div class="row">Bars <span class="pair"><select id="bars"><option>1</option><option>2</option><option>4</option></select><select id="barsHi" class="hi"><option>1</option><option>2</option><option selected>4</option></select></span></div>
+<p class="hint">Each bar takes about 45 bytes per sequence; a preset has room for about 1,300 bytes of sequences.</p>
+<fieldset>
+  <legend>Feel <span id="bNote"></span></legend>
+  <div id="bKnobs"></div>
+  <button id="bReset" type="button" class="quiet">Reset to genre feel</button>
 </fieldset>
-
 <button id="go">Generate &amp; send bass</button>
 <pre id="log"></pre>
 </section>
 
-<section class="col">
+<section class="col" id="drums">
 <h2>Drums</h2>
-<p>Writes random beats to the chosen drum patterns. The FM-1 takes all 8 patterns at once, so <b>patterns you don't choose are cleared</b>, along with any parameter locks. The kit and its sounds stay as they are.</p>
+<p class="intro">Writes random beats to the chosen drum patterns. The FM-1 takes all 8 patterns at once, so <b>patterns you don't choose are cleared</b>, along with any parameter locks. The kit and its sounds stay as they are.</p>
 <label>Patterns (e.g. 1-8 or 1,2,5) <input id="dpats" value="1-8"></label>
-<label>Genre
-  <select id="dstyle"></select>
-</label>
-<label>Length
-  <select id="dlen"><option value="16">16 steps (1 bar)</option><option value="32">32 steps (2 bars)</option><option value="64">64 steps (4 bars)</option></select>
-</label>
-<fieldset style="border:1px solid #444; border-radius:6px">
-  <legend>Feel <span id="dfeelNote" style="opacity:.7; font-size:13px"></span></legend>
-  <label>Extra hits <span><output id="ddensityOut"></output> <input id="ddensity" type="range" min="0" max="1" step="0.05"></span></label>
-  <label>Accent chance <span><output id="daccentOut"></output> <input id="daccent" type="range" min="0" max="1" step="0.05"></span></label>
-  <label>Hat variation <span><output id="dhatsOut"></output> <input id="dhats" type="range" min="0" max="1" step="0.05"></span></label>
-  <label>Fill chance <span><output id="dfillsOut"></output> <input id="dfills" type="range" min="0" max="1" step="0.05"></span></label>
-  <button id="dreset" type="button" style="margin-top:4px; background:#3a424b; color:inherit">Reset to genre feel</button>
+<label>Genre <select id="dstyle"></select></label>
+<label>Use ranges <input id="dRange" type="checkbox"></label>
+<p class="hint">With ranges on, each pattern picks its own length and feel between the low and high values.</p>
+<div class="row">Length <span class="pair"><select id="dlen"><option value="16">16 steps</option><option value="32">32 steps</option><option value="64">64 steps</option></select><select id="dlenHi" class="hi"><option value="16">16 steps</option><option value="32">32 steps</option><option value="64" selected>64 steps</option></select></span></div>
+<p class="hint">The 8 patterns together can use about 1,200 bytes: 8 × 64 steps is too many.</p>
+<fieldset>
+  <legend>Feel <span id="dNote"></span></legend>
+  <div id="dKnobs"></div>
+  <button id="dReset" type="button" class="quiet">Reset to genre feel</button>
 </fieldset>
 <button id="dgo">Generate &amp; send drums</button>
 <pre id="dlog"></pre>
 </section>
-</div>
 
+</div>
 <script>
 // SHRUB (M-VAVE FM-1): put a random 303-style bassline on lane 1 of SHRUB sequences, straight over Web MIDI SysEx.
 // Paste into the console of a page that may use MIDI (localhost or https), or load it with <script src>, then:
@@ -101,7 +110,8 @@ window.shrubRndBass = async function ({
   style = 'classic',                // classic, chicago, techno, hypnotic, funk, minimal, or 'random' (per sequence)
   root = 41,                        // MIDI note of the key (41 = F1 in SHRUB's naming)
   scale = 'minor',                  // minor, minor_pent, phrygian, dorian, major
-  density, accent, slide, octave,   // 0-1; leave out to use the style's own feel
+  density, accent, slide, octave,   // 0-1, or a [low, high] range picked from per sequence; leave out to use the style's own feel
+  bars = 1,                         // 1, 2 or 4, or a [low, high] range: each sequence gets 1, 2 or 4 bars within it
   bpm = 105,                        // byte the editor writes in every sequence; 105 = the FM-1's tempo when captured
   port = /FM-1/,
 } = {}) {
@@ -162,12 +172,23 @@ window.shrubRndBass = async function ({
     return out;
   };
 
-  const bassline = (name) => {
+  const bassline = (name, nb = 1) => {
     const st = STYLES[name];
     if (!st) throw new Error(`unknown style ${name}`);
     feel = { ...st.feel };
-    for (const [k, v] of Object.entries({ density, accent, slide, octave })) if (v != null) feel[k] = v;
-    const notes = st.gen(feel);
+    for (const [k, v] of Object.entries({ density, accent, slide, octave })) {
+      if (Array.isArray(v)) feel[k] = Math.min(v[0], v[1]) + rnd() * Math.abs(v[1] - v[0]);   // a range: pick within it
+      else if (v != null) feel[k] = v;
+    }
+    // bar 1 is the phrase; later bars repeat it, or answer it with a new second half,
+    // and the last bar of a longer line may turn around in its final beat
+    const base = st.gen(feel), notes = [];
+    for (let b = 0; b < nb; b++) {
+      let bar = base.map((n) => ({ ...n }));
+      if (b && chance(0.45)) bar = [...bar.filter((n) => n.step < 8), ...st.gen(feel).filter((n) => n.step >= 8)];
+      if (b === nb - 1 && nb > 1 && chance(0.5)) bar = [...bar.filter((n) => n.step < 12), ...st.gen(feel).filter((n) => n.step >= 12)];
+      notes.push(...bar.map((n) => ({ ...n, step: n.step + 16 * b })));
+    }
     for (const n of notes) n.note = Math.max(0, Math.min(127, n.note));
     notes.forEach((n, i) => { if (n.slide && notes[i + 1]?.step !== n.step + 1) n.slide = false; });   // a slide needs a next note
     return notes;
@@ -175,6 +196,7 @@ window.shrubRndBass = async function ({
 
   // ---- the FM-1's sequence format and SysEx protocol (see the notes in shrub_seq.py) ----
   const STEP = 24, NORMAL = 2, SLIDE = 4;
+  const SEQ_BUDGET = 1300;   // the FM-1 showed 1459 bytes for a preset's sequences and drums together
   const varint = (n) => { const o = []; do { let b = n & 0x7f; n >>>= 7; o.push(n ? b | 0x80 : b); } while (n); return o; };
   const zigzag = (n) => (n >= 0 ? n * 2 : -n * 2 - 1);
   const to7 = (n, c) => Array.from({ length: c }, (_, i) => Math.floor(n / 2 ** (7 * i)) & 0x7f);
@@ -191,8 +213,8 @@ window.shrubRndBass = async function ({
     }
     return o;
   };
-  const encode = (notes) => {
-    const out = [0x01, bpm & 0x7f, 0x00, 0x01, 0x00, 0x03, 0x40, ...varint(notes.length)];
+  const encode = (notes, nb = 1) => {
+    const out = [0x01, bpm & 0x7f, 0x00, 0x01, 0x00, 0x03, 0x40 | Math.log2(nb), ...varint(notes.length)];   // 0x40 | log2(bars)
     let tick = 0, value = 0;
     for (const n of notes) {
       const v = ((n.slide ? SLIDE : NORMAL) << 8) | 0x80 | n.note;
@@ -202,6 +224,10 @@ window.shrubRndBass = async function ({
     out.push(...notes.map((n) => (n.acc ? 0x7f : 0x64)));
     return out;
   };
+  const barChoices = Array.isArray(bars)
+    ? [1, 2, 4].filter((b) => b >= Math.min(...bars) && b <= Math.max(...bars))
+    : [1, 2, 4].filter((b) => b === bars);
+  if (!barChoices.length) throw new Error('bars must be 1, 2 or 4, or a range that includes one of them');
   window.__shrubTest = { bassline, encode, crc32, pack7 };   // for checking without a device
   if (seqs.length === 0) return 'no sequences chosen';
 
@@ -222,23 +248,35 @@ window.shrubRndBass = async function ({
   const send = (...body) => new Promise((resolve, reject) => {
     counter = (counter + 1) & 0x7f;
     const n = counter, timer = setTimeout(() => { pending.delete(n); reject(new Error(`no reply to message ${n}`)); }, 1500);
-    pending.set(n, (status) => { clearTimeout(timer); status === 0 ? resolve() : reject(new Error(`FM-1 refused message ${n}: status ${status}`)); });
+    pending.set(n, (status) => { clearTimeout(timer); status === 0 ? resolve() : reject(new Error(`the FM-1 refused SEQ ${current + 1} (status ${status}); it may be out of memory, so try fewer bars or sequences`)); });
     out.send([0xf0, 0x22, 0x24, 0x35, 0x2f, n, ...body, 0xf7]);
   });
 
+  // build every line first, so nothing is sent if the set won't fit the preset's memory
+  const lines = seqs.map((seq) => {
+    const name = style === 'random' ? pick(window.SHRUB_STYLES) : style;
+    const nb = pick(barChoices), notes = bassline(name, nb);
+    return { seq, name, nb, notes, data: encode(notes, nb), density: feel.density };
+  });
+  const need = lines.reduce((a, l) => a + l.data.length, 0);
+  if (need > SEQ_BUDGET) {
+    inp.removeEventListener('midimessage', onMsg);
+    throw new Error(`these basslines need ${need} bytes; a preset holds about ${SEQ_BUDGET} for sequences (less when it also has drums). Choose fewer sequences or bars: 1 bar ≈ 45 bytes, 2 bars ≈ 90, 4 bars ≈ 180 per sequence.`);
+  }
   const report = [];
+  let current = 0, total = 0;
   try {
-    for (const seq of seqs) {
-      const name = style === 'random' ? pick(window.SHRUB_STYLES) : style;
-      const notes = bassline(name), data = encode(notes);
+    for (const { seq, name, nb, notes, data, density: dens } of lines) {
+      current = seq;
       await send(0x0e, seq);
       await send(0x0d, 0x00, seq, ...to7(data.length, 2), ...to7(crc32(data), 5));
-      await send(0x0d, 0x01, 0x00, 0x00, ...pack7(data));
+      for (let off = 0; off < data.length; off += 200) await send(0x0d, 0x01, ...to7(off, 2), ...pack7(data.slice(off, off + 200)));
       await send(0x0d, 0x02);
-      report.push(`SEQ ${seq + 1}: ${name}, ${notes.length} notes`);
+      total += data.length;
+      report.push(`SEQ ${seq + 1}: ${name[0].toUpperCase() + name.slice(1)}, ${nb} bar${nb > 1 ? 's' : ''}, ${notes.length} notes, density ${Math.round(dens * 100)}%`);
     }
     await send(0x0e, 0);            // finish on SEQ 1
-    report.push('Selected SEQ 1');
+    report.push(`Selected SEQ 1 · ${total} bytes of sequence data`);
   } finally {
     inp.removeEventListener('midimessage', onMsg);
   }
@@ -270,15 +308,18 @@ window.SHRUB_DRUM_FEELS = {
 window.shrubRndDrums = async function ({
   patterns = [...Array(8).keys()],  // 0-based: 0 = D1 ... 7 = D8
   style = 'house',                  // a name from SHRUB_DRUM_STYLES, or 'random' (per pattern)
-  length = 16,                      // 16, 32 or 64 steps
-  density, accent, hats, fills,     // 0-1; leave out to use the genre's own feel
+  length = 16,                      // 16, 32 or 64 steps, or a [low, high] range: each pattern gets 16, 32 or 64 within it
+  density, accent, hats, fills,     // 0-1, or a [low, high] range picked from per pattern; leave out to use the genre's own feel
   port = /FM-1/,
   dryRun = false,                   // build the data without sending it
 } = {}) {
   // voice bits in a step's mask; bit 12 accents the step
   const K1 = 0, K2 = 1, SN = 2, CLAP = 3, SN2 = 4, LT = 5, CH = 6, HT = 7, COW = 8, FMP = 9, OH = 10, RIDE = 11, ACC = 12;
   const rnd = Math.random, chance = (p) => rnd() < p, pick = (a) => a[Math.floor(rnd() * a.length)];
-  if (![16, 32, 64].includes(length)) throw new Error('length must be 16, 32 or 64');
+  const lenChoices = Array.isArray(length)
+    ? [16, 32, 64].filter((n) => n >= Math.min(...length) && n <= Math.max(...length))
+    : [16, 32, 64].filter((n) => n === length);
+  if (!lenChoices.length) throw new Error('length must be 16, 32 or 64, or a range that includes one of them');
 
   // one 16-step bar for a genre: returns 16 masks
   const BAR = {
@@ -352,11 +393,16 @@ window.shrubRndDrums = async function ({
     },
   };
 
-  const pattern = (name) => {
+  let lastFeel;
+  const pattern = (name, length) => {
     const gen = BAR[name];
     if (!gen) throw new Error(`unknown drum style ${name}`);
     const f = { ...window.SHRUB_DRUM_FEELS[name] };
-    for (const [k, v] of Object.entries({ density, accent, hats, fills })) if (v != null) f[k] = v;
+    for (const [k, v] of Object.entries({ density, accent, hats, fills })) {
+      if (Array.isArray(v)) f[k] = Math.min(v[0], v[1]) + rnd() * Math.abs(v[1] - v[0]);   // a range: pick within it
+      else if (v != null) f[k] = v;
+    }
+    lastFeel = f;
     const base = gen(f), masks = [];
     for (let bar = 0; bar < length / 16; bar++) {
       // repeat the bar, re-rolling a little of it on later bars so it doesn't loop dead-straight
@@ -388,11 +434,11 @@ window.shrubRndDrums = async function ({
   for (let p = 0; p < 8; p++) {
     if (!chosen.has(p)) { data.push(16, 0); continue; }
     const name = style === 'random' ? pick(window.SHRUB_DRUM_STYLES) : style;
-    const masks = pattern(name);
+    const len = pick(lenChoices), masks = pattern(name, len);
     const hits = masks.map((m, s) => [s, m]).filter(([, m]) => m);
-    data.push(length, hits.length);
+    data.push(len, hits.length);
     for (const [s, m] of hits) data.push(s, m & 0xff, m >> 8);
-    report.push(`D${p + 1}: ${window.SHRUB_DRUM_NAMES[name]}, ${length} steps, ${hits.length} steps with hits`);
+    report.push(`D${p + 1}: ${window.SHRUB_DRUM_NAMES[name]}, ${len} steps, ${hits.length} steps with hits, extra hits ${Math.round(lastFeel.density * 100)}%`);
   }
   data.push(0);   // no parameter locks
   // a preset's sequences and drums share about 1500 bytes on the FM-1
@@ -440,49 +486,81 @@ window.shrubRndDrums = async function ({
 };
 </script>
 <script>
+{
   const $ = (id) => document.getElementById(id);
-  const parseSeqs = (s) => [...new Set(s.split(',').flatMap((part) => {
+
+  // root notes in SHRUB's naming (C1 = MIDI 36, so F1 = 41)
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  $('root').innerHTML = Array.from({ length: 48 }, (_, i) => 24 + i)
+    .map((m) => `<option value="${m}"${m === 41 ? ' selected' : ''}>${NAMES[m % 12]}${Math.floor(m / 12) - 2}</option>`).join('');
+
+  // "1-19" or "1,4,7" -> 0-based numbers
+  const parseList = (s, max) => [...new Set(s.split(',').flatMap((part) => {
     const [a, b] = part.split('-').map((x) => parseInt(x, 10));
     if (Number.isNaN(a)) return [];
     return Array.from({ length: (b || a) - a + 1 }, (_, i) => a + i);
-  }))].filter((n) => n >= 1 && n <= 19).map((n) => n - 1);
+  }))].filter((n) => n >= 1 && n <= max).map((n) => n - 1);
 
-  // Sliders follow the chosen genre until you move one; then your values are sent.
-  // With Random and untouched sliders, each sequence uses its own genre's feel.
-  const KNOBS = ['density', 'accent', 'slide', 'octave'];
-  let touched = false;
-  const show = () => {
-    for (const k of KNOBS) $(k + 'Out').textContent = Math.round($(k).value * 100) + '%';
-    const random = $('style').value === 'random';
-    $('feelNote').textContent = touched ? '(your settings)' : random ? '(each genre uses its own)' : '(genre default)';
+  // a feel panel: sliders that follow the genre until moved, each with an optional high end for ranges
+  const panel = ({ section, prefix, knobs, feels, styleSel, rangeBox, note, reset, unit }) => {
+    $(prefix + 'Knobs').innerHTML = knobs.map(([k, label]) =>
+      `<div class="row">${label} <span class="pair"><output id="${prefix}${k}Out"></output>` +
+      `<input id="${prefix}${k}" type="range" min="0" max="1" step="0.05">` +
+      `<input id="${prefix}${k}Hi" class="hi" type="range" min="0" max="1" step="0.05"></span></div>`).join('');
+    let touched = false;
+    const ranged = () => $(rangeBox).checked;
+    const show = () => {
+      $(section).classList.toggle('ranged', ranged());
+      for (const [k] of knobs) {
+        const lo = Math.round($(prefix + k).value * 100), hi = Math.round($(prefix + k + 'Hi').value * 100);
+        $(prefix + k + 'Out').textContent = ranged() ? `${Math.min(lo, hi)}–${Math.max(lo, hi)}%` : `${lo}%`;
+      }
+      $(note).textContent = touched ? '(your settings)'
+        : $(styleSel).value === 'random' && !ranged() ? `(each genre uses its own)` : '(genre default)';
+    };
+    const load = () => {
+      const f = feels[$(styleSel).value] || Object.values(feels)[0];
+      for (const [k] of knobs) {
+        $(prefix + k).value = Math.max(0, f[k] - 0.15);      // a range around the genre's value
+        $(prefix + k + 'Hi').value = Math.min(1, f[k] + 0.15);
+        if (!ranged()) $(prefix + k).value = f[k];
+      }
+      touched = false;
+      show();
+    };
+    for (const [k] of knobs) for (const id of [prefix + k, prefix + k + 'Hi']) $(id).oninput = () => { touched = true; show(); };
+    $(styleSel).addEventListener('change', () => (touched ? show() : load()));
+    $(rangeBox).addEventListener('change', () => (touched ? show() : load()));
+    $(reset).onclick = load;
+    load();
+    // what to send: nothing (genre's own feel), a number, or a [low, high] range
+    return () => {
+      if (!touched && !ranged()) return {};
+      if (!touched && $(styleSel).value === 'random') return {};   // random + untouched: each genre's own feel
+      return Object.fromEntries(knobs.map(([k]) => {
+        const lo = Number($(prefix + k).value), hi = Number($(prefix + k + 'Hi').value);
+        return [k, ranged() ? [Math.min(lo, hi), Math.max(lo, hi)] : lo];
+      }));
+    };
   };
-  const loadGenre = () => {
-    const f = SHRUB_FEELS[$('style').value] || SHRUB_FEELS.classic;
-    for (const k of KNOBS) $(k).value = f[k];
-    touched = false;
-    show();
-  };
-  for (const k of KNOBS) $(k).oninput = () => { touched = true; show(); };
-  $('style').onchange = () => { if (!touched) loadGenre(); else show(); };
-  $('reset').onclick = loadGenre;
-  loadGenre();
 
+  // ---- bass ----
+  const bassFeel = panel({
+    section: 'bass', prefix: 'b', feels: SHRUB_FEELS, styleSel: 'style', rangeBox: 'bRange', note: 'bNote', reset: 'bReset',
+    knobs: [['density', 'Density'], ['accent', 'Accent chance'], ['slide', 'Slide chance'], ['octave', 'Octave jump chance']],
+  });
   $('go').onclick = async () => {
     $('go').disabled = true;
     $('log').textContent = 'Sending…';
-    const own = touched;
+    const lo = Number($('bars').value), hi = Number($('barsHi').value);
     try {
       $('log').textContent = await shrubRndBass({
-        seqs: parseSeqs($('seqs').value),
-        style: $('style').value,
+        seqs: parseList($('seqs').value, 19),
         root: Number($('root').value),
         scale: $('scale').value,
-        ...(own && {
-          density: Number($('density').value),
-          accent: Number($('accent').value),
-          slide: Number($('slide').value),
-          octave: Number($('octave').value),
-        }),
+        style: $('style').value,
+        bars: $('bRange').checked ? [Math.min(lo, hi), Math.max(lo, hi)] : lo,
+        ...bassFeel(),
       });
     } catch (e) {
       $('log').textContent = 'Error: ' + e.message;
@@ -492,37 +570,22 @@ window.shrubRndDrums = async function ({
   };
 
   // ---- drums ----
-  $('dstyle').innerHTML = SHRUB_DRUM_STYLES.map((k) => `<option value="${k}">${SHRUB_DRUM_NAMES[k]}</option>`).join('') + '<option value="random">Random (per pattern)</option>';
-  const DKNOBS = ['density', 'accent', 'hats', 'fills'];
-  let dtouched = false;
-  const dshow = () => {
-    for (const k of DKNOBS) $('d' + k + 'Out').textContent = Math.round($('d' + k).value * 100) + '%';
-    $('dfeelNote').textContent = dtouched ? '(your settings)' : $('dstyle').value === 'random' ? '(each genre uses its own)' : '(genre default)';
-  };
-  const dload = () => {
-    const f = SHRUB_DRUM_FEELS[$('dstyle').value] || SHRUB_DRUM_FEELS.house;
-    for (const k of DKNOBS) $('d' + k).value = f[k];
-    dtouched = false;
-    dshow();
-  };
-  for (const k of DKNOBS) $('d' + k).oninput = () => { dtouched = true; dshow(); };
-  $('dstyle').onchange = () => { if (!dtouched) dload(); else dshow(); };
-  $('dreset').onclick = dload;
-  dload();
-  const parseList = (s, max) => [...new Set(s.split(',').flatMap((part) => {
-    const [a, b] = part.split('-').map((x) => parseInt(x, 10));
-    if (Number.isNaN(a)) return [];
-    return Array.from({ length: (b || a) - a + 1 }, (_, i) => a + i);
-  }))].filter((n) => n >= 1 && n <= max).map((n) => n - 1);
+  $('dstyle').innerHTML = SHRUB_DRUM_STYLES.map((k) => `<option value="${k}">${SHRUB_DRUM_NAMES[k]}</option>`).join('') +
+    '<option value="random">Random (per pattern)</option>';
+  const drumFeel = panel({
+    section: 'drums', prefix: 'd', feels: SHRUB_DRUM_FEELS, styleSel: 'dstyle', rangeBox: 'dRange', note: 'dNote', reset: 'dReset',
+    knobs: [['density', 'Extra hits'], ['accent', 'Accent chance'], ['hats', 'Hat variation'], ['fills', 'Fill chance']],
+  });
   $('dgo').onclick = async () => {
     $('dgo').disabled = true;
     $('dlog').textContent = 'Sending…';
+    const lo = Number($('dlen').value), hi = Number($('dlenHi').value);
     try {
       $('dlog').textContent = await shrubRndDrums({
         patterns: parseList($('dpats').value, 8),
         style: $('dstyle').value,
-        length: Number($('dlen').value),
-        ...(dtouched && Object.fromEntries(DKNOBS.map((k) => [k, Number($('d' + k).value)]))),
+        length: $('dRange').checked ? [Math.min(lo, hi), Math.max(lo, hi)] : lo,
+        ...drumFeel(),
       });
     } catch (e) {
       $('dlog').textContent = 'Error: ' + e.message;
@@ -530,6 +593,7 @@ window.shrubRndDrums = async function ({
       $('dgo').disabled = false;
     }
   };
+}
 </script>
 </body>
 </html>

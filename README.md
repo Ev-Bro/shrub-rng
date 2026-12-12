@@ -4,7 +4,9 @@ Random 303-style basslines and drum patterns for [SHRUB](https://shrub.audio/edi
 
 Live page: https://ev-bro.github.io/shrub-rng/
 
-**Bass:** open the page, pick which sequences (1–19), a key, a scale and a genre (Classic, Chicago, Techno, Hypnotic, Funk, Minimal, or Random per sequence), and press **Generate & send**. Each chosen sequence gets a 1-bar bassline on lane 1 only, and the FM-1 finishes on SEQ 1.
+**Bass:** open the page, pick which sequences (1–19), a root note, a scale, a genre and 1, 2 or 4 bars (Classic, Chicago, Techno, Hypnotic, Funk, Minimal, or Random per sequence), and press **Generate & send**. Each chosen sequence gets a bassline on lane 1 only, and the FM-1 finishes on SEQ 1.
+
+**Ranges:** tick *Use ranges* in either column to give bars/length and each feel slider a low and a high value; every sequence or pattern then picks its own value in between.
 
 **Drums:** pick patterns (D1–D8), a genre (House, Techno, Electro, Breaks, Drum & Bass, Hip-hop, Minimal, or Random per pattern), a length (16/32/64 steps) and the feel. The FM-1 takes all 8 drum patterns in one upload, so patterns you don't choose are cleared, along with drum parameter locks. The kit is not touched.
 
@@ -31,7 +33,7 @@ Worked out by recording the SHRUB editor's MIDI traffic. Not an official spec; i
 - Every message: `F0 22 24 35 2F <counter 0-127> … F7`. The FM-1 replies `F0 22 24 35 3F <same counter> 00 … F7` (`00` = OK).
 - Select a sequence: `0E <seq 0-18>`.
 - Upload a sequence: header `0D 00 <seq> <length, 2×7-bit> <CRC-32, 5×7-bit little-endian>`, then data `0D 01 <offset, 2×7-bit> <bytes, MIDI 8-to-7 packed>`, then commit `0D 02`.
-- One bass lane: `01 <bpm> 00 01 00 03 40 <note count>`, then per note a varint tick delta (24 ticks per 1/16 step) and a zigzag varint delta of `gate << 8 | 0x80 | midi note` (gate 2 = normal, 4 = slide), then one velocity byte per note (`0x64` normal, `0x7F` accent).
+- One bass lane: `01 <bpm> 00 01 00 03 <0x40 | log2(bars)> <note count>`, then per note a varint tick delta (24 ticks per 1/16 step) and a zigzag varint delta of `gate << 8 | 0x80 | midi note` (gate 2 = normal, 4 = slide), then one velocity byte per note (`0x64` normal, `0x7F` accent).
 
 The genre names come from the SHRUB editor's RND BASS menu; the patterns here are this project's own, not the editor's generator.
 

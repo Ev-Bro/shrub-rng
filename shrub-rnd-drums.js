@@ -22,15 +22,18 @@ window.SHRUB_DRUM_FEELS = {
 window.shrubRndDrums = async function ({
   patterns = [...Array(8).keys()],  // 0-based: 0 = D1 ... 7 = D8
   style = 'house',                  // a name from SHRUB_DRUM_STYLES, or 'random' (per pattern)
-  length = 16,                      // 16, 32 or 64 steps
-  density, accent, hats, fills,     // 0-1; leave out to use the genre's own feel
+  length = 16,                      // 16, 32 or 64 steps, or a [low, high] range: each pattern gets 16, 32 or 64 within it
+  density, accent, hats, fills,     // 0-1, or a [low, high] range picked from per pattern; leave out to use the genre's own feel
   port = /FM-1/,
   dryRun = false,                   // build the data without sending it
 } = {}) {
   // voice bits in a step's mask; bit 12 accents the step
   const K1 = 0, K2 = 1, SN = 2, CLAP = 3, SN2 = 4, LT = 5, CH = 6, HT = 7, COW = 8, FMP = 9, OH = 10, RIDE = 11, ACC = 12;
   const rnd = Math.random, chance = (p) => rnd() < p, pick = (a) => a[Math.floor(rnd() * a.length)];
-  if (![16, 32, 64].includes(length)) throw new Error('length must be 16, 32 or 64');
+  const lenChoices = Array.isArray(length)
+    ? [16, 32, 64].filter((n) => n >= Math.min(...length) && n <= Math.max(...length))
+    : [16, 32, 64].filter((n) => n === length);
+  if (!lenChoices.length) throw new Error('length must be 16, 32 or 64, or a range that includes one of them');
 
   // one 16-step bar for a genre: returns 16 masks
   const BAR = {
@@ -104,11 +107,16 @@ window.shrubRndDrums = async function ({
     },
   };
 
-  const pattern = (name) => {
+  let lastFeel;
+  const pattern = (name, length) => {
     const gen = BAR[name];
     if (!gen) throw new Error(`unknown drum style ${name}`);
     const f = { ...window.SHRUB_DRUM_FEELS[name] };
-    for (const [k, v] of Object.entries({ density, accent, hats, fills })) if (v != null) f[k] = v;
+    for (const [k, v] of Object.entries({ density, accent, hats, fills })) {
+      if (Array.isArray(v)) f[k] = Math.min(v[0], v[1]) + rnd() * Math.abs(v[1] - v[0]);   // a range: pick within it
+      else if (v != null) f[k] = v;
+    }
+    lastFeel = f;
     const base = gen(f), masks = [];
     for (let bar = 0; bar < length / 16; bar++) {
       // repeat the bar, re-rolling a little of it on later bars so it doesn't loop dead-straight
@@ -140,11 +148,11 @@ window.shrubRndDrums = async function ({
   for (let p = 0; p < 8; p++) {
     if (!chosen.has(p)) { data.push(16, 0); continue; }
     const name = style === 'random' ? pick(window.SHRUB_DRUM_STYLES) : style;
-    const masks = pattern(name);
+    const len = pick(lenChoices), masks = pattern(name, len);
     const hits = masks.map((m, s) => [s, m]).filter(([, m]) => m);
-    data.push(length, hits.length);
+    data.push(len, hits.length);
     for (const [s, m] of hits) data.push(s, m & 0xff, m >> 8);
-    report.push(`D${p + 1}: ${window.SHRUB_DRUM_NAMES[name]}, ${length} steps, ${hits.length} steps with hits`);
+    report.push(`D${p + 1}: ${window.SHRUB_DRUM_NAMES[name]}, ${len} steps, ${hits.length} steps with hits, extra hits ${Math.round(lastFeel.density * 100)}%`);
   }
   data.push(0);   // no parameter locks
   // a preset's sequences and drums share about 1500 bytes on the FM-1

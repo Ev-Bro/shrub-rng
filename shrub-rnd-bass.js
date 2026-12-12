@@ -21,7 +21,8 @@ window.shrubRndBass = async function ({
   style = 'classic',                // classic, chicago, techno, hypnotic, funk, minimal, or 'random' (per sequence)
   root = 41,                        // MIDI note of the key (41 = F1 in SHRUB's naming)
   scale = 'minor',                  // minor, minor_pent, phrygian, dorian, major
-  density, accent, slide, octave,   // 0-1; leave out to use the style's own feel
+  density, accent, slide, octave,   // 0-1, or a [low, high] range picked from per sequence; leave out to use the style's own feel
+  bars = 1,                         // 1, 2 or 4, or a [low, high] range: each sequence gets 1, 2 or 4 bars within it
   bpm = 105,                        // byte the editor writes in every sequence; 105 = the FM-1's tempo when captured
   port = /FM-1/,
 } = {}) {
@@ -82,12 +83,23 @@ window.shrubRndBass = async function ({
     return out;
   };
 
-  const bassline = (name) => {
+  const bassline = (name, nb = 1) => {
     const st = STYLES[name];
     if (!st) throw new Error(`unknown style ${name}`);
     feel = { ...st.feel };
-    for (const [k, v] of Object.entries({ density, accent, slide, octave })) if (v != null) feel[k] = v;
-    const notes = st.gen(feel);
+    for (const [k, v] of Object.entries({ density, accent, slide, octave })) {
+      if (Array.isArray(v)) feel[k] = Math.min(v[0], v[1]) + rnd() * Math.abs(v[1] - v[0]);   // a range: pick within it
+      else if (v != null) feel[k] = v;
+    }
+    // bar 1 is the phrase; later bars repeat it, or answer it with a new second half,
+    // and the last bar of a longer line may turn around in its final beat
+    const base = st.gen(feel), notes = [];
+    for (let b = 0; b < nb; b++) {
+      let bar = base.map((n) => ({ ...n }));
+      if (b && chance(0.45)) bar = [...bar.filter((n) => n.step < 8), ...st.gen(feel).filter((n) => n.step >= 8)];
+      if (b === nb - 1 && nb > 1 && chance(0.5)) bar = [...bar.filter((n) => n.step < 12), ...st.gen(feel).filter((n) => n.step >= 12)];
+      notes.push(...bar.map((n) => ({ ...n, step: n.step + 16 * b })));
+    }
     for (const n of notes) n.note = Math.max(0, Math.min(127, n.note));
     notes.forEach((n, i) => { if (n.slide && notes[i + 1]?.step !== n.step + 1) n.slide = false; });   // a slide needs a next note
     return notes;
@@ -95,6 +107,7 @@ window.shrubRndBass = async function ({
 
   // ---- the FM-1's sequence format and SysEx protocol (see the notes in shrub_seq.py) ----
   const STEP = 24, NORMAL = 2, SLIDE = 4;
+  const SEQ_BUDGET = 1300;   // the FM-1 showed 1459 bytes for a preset's sequences and drums together
   const varint = (n) => { const o = []; do { let b = n & 0x7f; n >>>= 7; o.push(n ? b | 0x80 : b); } while (n); return o; };
   const zigzag = (n) => (n >= 0 ? n * 2 : -n * 2 - 1);
   const to7 = (n, c) => Array.from({ length: c }, (_, i) => Math.floor(n / 2 ** (7 * i)) & 0x7f);
@@ -111,8 +124,8 @@ window.shrubRndBass = async function ({
     }
     return o;
   };
-  const encode = (notes) => {
-    const out = [0x01, bpm & 0x7f, 0x00, 0x01, 0x00, 0x03, 0x40, ...varint(notes.length)];
+  const encode = (notes, nb = 1) => {
+    const out = [0x01, bpm & 0x7f, 0x00, 0x01, 0x00, 0x03, 0x40 | Math.log2(nb), ...varint(notes.length)];   // 0x40 | log2(bars)
     let tick = 0, value = 0;
     for (const n of notes) {
       const v = ((n.slide ? SLIDE : NORMAL) << 8) | 0x80 | n.note;
@@ -122,6 +135,10 @@ window.shrubRndBass = async function ({
     out.push(...notes.map((n) => (n.acc ? 0x7f : 0x64)));
     return out;
   };
+  const barChoices = Array.isArray(bars)
+    ? [1, 2, 4].filter((b) => b >= Math.min(...bars) && b <= Math.max(...bars))
+    : [1, 2, 4].filter((b) => b === bars);
+  if (!barChoices.length) throw new Error('bars must be 1, 2 or 4, or a range that includes one of them');
   window.__shrubTest = { bassline, encode, crc32, pack7 };   // for checking without a device
   if (seqs.length === 0) return 'no sequences chosen';
 
@@ -142,23 +159,35 @@ window.shrubRndBass = async function ({
   const send = (...body) => new Promise((resolve, reject) => {
     counter = (counter + 1) & 0x7f;
     const n = counter, timer = setTimeout(() => { pending.delete(n); reject(new Error(`no reply to message ${n}`)); }, 1500);
-    pending.set(n, (status) => { clearTimeout(timer); status === 0 ? resolve() : reject(new Error(`FM-1 refused message ${n}: status ${status}`)); });
+    pending.set(n, (status) => { clearTimeout(timer); status === 0 ? resolve() : reject(new Error(`the FM-1 refused SEQ ${current + 1} (status ${status}); it may be out of memory, so try fewer bars or sequences`)); });
     out.send([0xf0, 0x22, 0x24, 0x35, 0x2f, n, ...body, 0xf7]);
   });
 
+  // build every line first, so nothing is sent if the set won't fit the preset's memory
+  const lines = seqs.map((seq) => {
+    const name = style === 'random' ? pick(window.SHRUB_STYLES) : style;
+    const nb = pick(barChoices), notes = bassline(name, nb);
+    return { seq, name, nb, notes, data: encode(notes, nb), density: feel.density };
+  });
+  const need = lines.reduce((a, l) => a + l.data.length, 0);
+  if (need > SEQ_BUDGET) {
+    inp.removeEventListener('midimessage', onMsg);
+    throw new Error(`these basslines need ${need} bytes; a preset holds about ${SEQ_BUDGET} for sequences (less when it also has drums). Choose fewer sequences or bars: 1 bar ≈ 45 bytes, 2 bars ≈ 90, 4 bars ≈ 180 per sequence.`);
+  }
   const report = [];
+  let current = 0, total = 0;
   try {
-    for (const seq of seqs) {
-      const name = style === 'random' ? pick(window.SHRUB_STYLES) : style;
-      const notes = bassline(name), data = encode(notes);
+    for (const { seq, name, nb, notes, data, density: dens } of lines) {
+      current = seq;
       await send(0x0e, seq);
       await send(0x0d, 0x00, seq, ...to7(data.length, 2), ...to7(crc32(data), 5));
-      await send(0x0d, 0x01, 0x00, 0x00, ...pack7(data));
+      for (let off = 0; off < data.length; off += 200) await send(0x0d, 0x01, ...to7(off, 2), ...pack7(data.slice(off, off + 200)));
       await send(0x0d, 0x02);
-      report.push(`SEQ ${seq + 1}: ${name}, ${notes.length} notes`);
+      total += data.length;
+      report.push(`SEQ ${seq + 1}: ${name[0].toUpperCase() + name.slice(1)}, ${nb} bar${nb > 1 ? 's' : ''}, ${notes.length} notes, density ${Math.round(dens * 100)}%`);
     }
     await send(0x0e, 0);            // finish on SEQ 1
-    report.push('Selected SEQ 1');
+    report.push(`Selected SEQ 1 · ${total} bytes of sequence data`);
   } finally {
     inp.removeEventListener('midimessage', onMsg);
   }
