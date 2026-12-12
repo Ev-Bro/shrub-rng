@@ -15,10 +15,7 @@
   input, select { width: 180px; background: #2b3138; color: inherit; border: 1px solid #444; padding: 4px 6px; border-radius: 4px; }
   input[type=checkbox] { width: auto; }
   .pair { display: flex; gap: 6px; align-items: center; }
-  .pair select, .pair input[type=range] { width: 120px; }
-  .pair .hi { display: none; }
-  .ranged .pair .hi { display: inline-block; }
-  .ranged .pair select, .ranged .pair input[type=range] { width: 88px; }
+  .pair select, .pair input[type=range] { width: 88px; }
   output { min-width: 5.5em; text-align: right; font-variant-numeric: tabular-nums; }
   fieldset { border: 1px solid #444; border-radius: 6px; }
   legend span { opacity: .7; font-size: 13px; }
@@ -28,7 +25,7 @@
   button:disabled { opacity: .5; cursor: default; }
   pre { background: #121519; padding: 12px; border-radius: 6px; min-height: 60px; white-space: pre-wrap; }
   @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .col > p.intro { min-height: 0; } }
-  @media (max-width: 480px) { input, select { width: 150px; } .ranged .pair select, .ranged .pair input[type=range] { width: 70px; } }
+  @media (max-width: 480px) { input, select { width: 150px; } .pair select, .pair input[type=range] { width: 70px; } }
 </style>
 </head>
 <body>
@@ -54,9 +51,8 @@ Genres follow the names in the SHRUB editor's RND BASS menu; the patterns are th
     <option value="random">Random (per sequence)</option>
   </select>
 </label>
-<label>Use ranges <input id="bRange" type="checkbox"></label>
-<p class="hint">With ranges on, each sequence picks its own bars and feel between the low and high values.</p>
-<div class="row">Bars <span class="pair"><select id="bars"><option>1</option><option>2</option><option>4</option></select><select id="barsHi" class="hi"><option>1</option><option>2</option><option selected>4</option></select></span></div>
+<p class="hint">Each control has a low and a high value. Leave them equal for a fixed setting, or pull them apart and each sequence picks its own value in between.</p>
+<div class="row">Bars <span class="pair"><select id="bars"><option>1</option><option>2</option><option>4</option></select><select id="barsHi" class="hi"><option>1</option><option>2</option><option>4</option></select></span></div>
 <p class="hint">Each bar takes about 45 bytes per sequence; a preset has room for about 1,300 bytes of sequences.</p>
 <fieldset>
   <legend>Feel <span id="bNote"></span></legend>
@@ -72,9 +68,8 @@ Genres follow the names in the SHRUB editor's RND BASS menu; the patterns are th
 <p class="intro">Writes random beats to the chosen drum patterns. The FM-1 takes all 8 patterns at once, so <b>patterns you don't choose are cleared</b>, along with any parameter locks. The kit and its sounds stay as they are.</p>
 <label>Patterns (e.g. 1-8 or 1,2,5) <input id="dpats" value="1-8"></label>
 <label>Genre <select id="dstyle"></select></label>
-<label>Use ranges <input id="dRange" type="checkbox"></label>
-<p class="hint">With ranges on, each pattern picks its own length and feel between the low and high values.</p>
-<div class="row">Length <span class="pair"><select id="dlen"><option value="16">16 steps</option><option value="32">32 steps</option><option value="64">64 steps</option></select><select id="dlenHi" class="hi"><option value="16">16 steps</option><option value="32">32 steps</option><option value="64" selected>64 steps</option></select></span></div>
+<p class="hint">Each control has a low and a high value. Leave them equal for a fixed setting, or pull them apart and each pattern picks its own value in between.</p>
+<div class="row">Length <span class="pair"><select id="dlen"><option value="16">16 steps</option><option value="32">32 steps</option><option value="64">64 steps</option></select><select id="dlenHi" class="hi"><option value="16">16 steps</option><option value="32">32 steps</option><option value="64">64 steps</option></select></span></div>
 <p class="hint">The 8 patterns together can use about 1,200 bytes: 8 × 64 steps is too many.</p>
 <fieldset>
   <legend>Feel <span id="dNote"></span></legend>
@@ -502,64 +497,63 @@ window.shrubRndDrums = async function ({
   }))].filter((n) => n >= 1 && n <= max).map((n) => n - 1);
 
   // a feel panel: sliders that follow the genre until moved, each with an optional high end for ranges
-  const panel = ({ section, prefix, knobs, feels, styleSel, rangeBox, note, reset, unit }) => {
+  const panel = ({ prefix, knobs, feels, styleSel, note, reset }) => {
     $(prefix + 'Knobs').innerHTML = knobs.map(([k, label]) =>
       `<div class="row">${label} <span class="pair"><output id="${prefix}${k}Out"></output>` +
-      `<input id="${prefix}${k}" type="range" min="0" max="1" step="0.05">` +
-      `<input id="${prefix}${k}Hi" class="hi" type="range" min="0" max="1" step="0.05"></span></div>`).join('');
+      `<input id="${prefix}${k}" type="range" min="0" max="1" step="0.05" aria-label="${label} low">` +
+      `<input id="${prefix}${k}Hi" class="hi" type="range" min="0" max="1" step="0.05" aria-label="${label} high"></span></div>`).join('');
     let touched = false;
-    const ranged = () => $(rangeBox).checked;
+    const lohi = (k) => {
+      const a = Number($(prefix + k).value), b = Number($(prefix + k + 'Hi').value);
+      return [Math.min(a, b), Math.max(a, b)];
+    };
     const show = () => {
-      $(section).classList.toggle('ranged', ranged());
       for (const [k] of knobs) {
-        const lo = Math.round($(prefix + k).value * 100), hi = Math.round($(prefix + k + 'Hi').value * 100);
-        $(prefix + k + 'Out').textContent = ranged() ? `${Math.min(lo, hi)}–${Math.max(lo, hi)}%` : `${lo}%`;
+        const [lo, hi] = lohi(k).map((v) => Math.round(v * 100));
+        $(prefix + k + 'Out').textContent = lo === hi ? `${lo}%` : `${lo}–${hi}%`;
       }
-      $(note).textContent = touched ? '(your settings)'
-        : $(styleSel).value === 'random' && !ranged() ? `(each genre uses its own)` : '(genre default)';
+      $(note).textContent = touched ? '(your settings)' : $(styleSel).value === 'random' ? '(each genre uses its own)' : '(genre default)';
     };
     const load = () => {
       const f = feels[$(styleSel).value] || Object.values(feels)[0];
-      for (const [k] of knobs) {
-        $(prefix + k).value = Math.max(0, f[k] - 0.15);      // a range around the genre's value
-        $(prefix + k + 'Hi').value = Math.min(1, f[k] + 0.15);
-        if (!ranged()) $(prefix + k).value = f[k];
-      }
+      for (const [k] of knobs) $(prefix + k).value = $(prefix + k + 'Hi').value = f[k];
       touched = false;
       show();
     };
     for (const [k] of knobs) for (const id of [prefix + k, prefix + k + 'Hi']) $(id).oninput = () => { touched = true; show(); };
     $(styleSel).addEventListener('change', () => (touched ? show() : load()));
-    $(rangeBox).addEventListener('change', () => (touched ? show() : load()));
     $(reset).onclick = load;
     load();
-    // what to send: nothing (genre's own feel), a number, or a [low, high] range
+    // what to send: nothing (the genre's own feel), a number, or a [low, high] range
     return () => {
-      if (!touched && !ranged()) return {};
-      if (!touched && $(styleSel).value === 'random') return {};   // random + untouched: each genre's own feel
+      if (!touched) return {};
       return Object.fromEntries(knobs.map(([k]) => {
-        const lo = Number($(prefix + k).value), hi = Number($(prefix + k + 'Hi').value);
-        return [k, ranged() ? [Math.min(lo, hi), Math.max(lo, hi)] : lo];
+        const [lo, hi] = lohi(k);
+        return [k, lo === hi ? lo : [lo, hi]];
       }));
     };
+  };
+  // low/high selects: one value, or a [low, high] range
+  const pairValue = (a, b) => {
+    const lo = Math.min(Number($(a).value), Number($(b).value)), hi = Math.max(Number($(a).value), Number($(b).value));
+    return lo === hi ? lo : [lo, hi];
   };
 
   // ---- bass ----
   const bassFeel = panel({
-    section: 'bass', prefix: 'b', feels: SHRUB_FEELS, styleSel: 'style', rangeBox: 'bRange', note: 'bNote', reset: 'bReset',
+    prefix: 'b', feels: SHRUB_FEELS, styleSel: 'style', note: 'bNote', reset: 'bReset',
     knobs: [['density', 'Density'], ['accent', 'Accent chance'], ['slide', 'Slide chance'], ['octave', 'Octave jump chance']],
   });
   $('go').onclick = async () => {
     $('go').disabled = true;
     $('log').textContent = 'Sending…';
-    const lo = Number($('bars').value), hi = Number($('barsHi').value);
     try {
       $('log').textContent = await shrubRndBass({
         seqs: parseList($('seqs').value, 19),
         root: Number($('root').value),
         scale: $('scale').value,
         style: $('style').value,
-        bars: $('bRange').checked ? [Math.min(lo, hi), Math.max(lo, hi)] : lo,
+        bars: pairValue('bars', 'barsHi'),
         ...bassFeel(),
       });
     } catch (e) {
@@ -573,18 +567,17 @@ window.shrubRndDrums = async function ({
   $('dstyle').innerHTML = SHRUB_DRUM_STYLES.map((k) => `<option value="${k}">${SHRUB_DRUM_NAMES[k]}</option>`).join('') +
     '<option value="random">Random (per pattern)</option>';
   const drumFeel = panel({
-    section: 'drums', prefix: 'd', feels: SHRUB_DRUM_FEELS, styleSel: 'dstyle', rangeBox: 'dRange', note: 'dNote', reset: 'dReset',
+    prefix: 'd', feels: SHRUB_DRUM_FEELS, styleSel: 'dstyle', note: 'dNote', reset: 'dReset',
     knobs: [['density', 'Extra hits'], ['accent', 'Accent chance'], ['hats', 'Hat variation'], ['fills', 'Fill chance']],
   });
   $('dgo').onclick = async () => {
     $('dgo').disabled = true;
     $('dlog').textContent = 'Sending…';
-    const lo = Number($('dlen').value), hi = Number($('dlenHi').value);
     try {
       $('dlog').textContent = await shrubRndDrums({
         patterns: parseList($('dpats').value, 8),
         style: $('dstyle').value,
-        length: $('dRange').checked ? [Math.min(lo, hi), Math.max(lo, hi)] : lo,
+        length: pairValue('dlen', 'dlenHi'),
         ...drumFeel(),
       });
     } catch (e) {

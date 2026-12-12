@@ -6,7 +6,7 @@ Live page: https://ev-bro.github.io/shrub-rng/
 
 **Bass:** open the page, pick which sequences (1–19), a root note, a scale, a genre and 1, 2 or 4 bars (Classic, Chicago, Techno, Hypnotic, Funk, Minimal, or Random per sequence), and press **Generate & send**. Each chosen sequence gets a bassline on lane 1 only, and the FM-1 finishes on SEQ 1.
 
-**Ranges:** tick *Use ranges* in either column to give bars/length and each feel slider a low and a high value; every sequence or pattern then picks its own value in between.
+**Ranges:** every control has a low and a high value, equal by default. Pull them apart and each sequence or pattern picks its own value in between.
 
 **Drums:** pick patterns (D1–D8), a genre (House, Techno, Electro, Breaks, Drum & Bass, Hip-hop, Minimal, or Random per pattern), a length (16/32/64 steps) and the feel. The FM-1 takes all 8 drum patterns in one upload, so patterns you don't choose are cleared, along with drum parameter locks. The kit is not touched.
 
