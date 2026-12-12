@@ -4,9 +4,14 @@
 <meta charset="utf-8">
 <title>SHRUB random bass &amp; drums</title>
 <style>
-  body { font: 15px system-ui, sans-serif; background: #1d2126; color: #e6e6e6; max-width: 520px; margin: 40px auto; padding: 0 16px; }
+  body { font: 15px system-ui, sans-serif; background: #1d2126; color: #e6e6e6; max-width: 1120px; margin: 40px auto; padding: 0 16px; }
   h1 { color: #8fc34a; font-size: 22px; }
-  h2 { color: #8fc34a; font-size: 18px; margin-top: 28px; border-top: 1px solid #333; padding-top: 18px; }
+  h2 { color: #8fc34a; font-size: 18px; margin: 0 0 8px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .col { background: #22272d; border: 1px solid #333; border-radius: 10px; padding: 20px; min-width: 0; }
+  .col p { min-height: 4.6em; }
+  @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .col p { min-height: 0; } }
+  @media (max-width: 480px) { input, select { width: 150px; } }
   label { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; }
   input, select { width: 180px; background: #2b3138; color: inherit; border: 1px solid #444; padding: 4px 6px; border-radius: 4px; }
   button { margin-top: 14px; padding: 10px 18px; font-weight: 600; background: #8fc34a; color: #111; border: 0; border-radius: 6px; cursor: pointer; }
@@ -16,6 +21,8 @@
 </head>
 <body>
 <h1>SHRUB random bass &amp; drums</h1>
+<div class="cols">
+<section class="col">
 <h2>Bass</h2>
 <p>Writes a random 303-style bassline to lane 1 of each chosen sequence on the FM-1, then selects SEQ 1.
 Genres follow the names in the SHRUB editor's RND BASS menu; the patterns are this page's own.</p>
@@ -43,9 +50,11 @@ Genres follow the names in the SHRUB editor's RND BASS menu; the patterns are th
   <button id="reset" type="button" style="margin-top:4px; background:#3a424b; color:inherit">Reset to genre feel</button>
 </fieldset>
 
-<button id="go">Generate &amp; send</button>
+<button id="go">Generate &amp; send bass</button>
 <pre id="log"></pre>
+</section>
 
+<section class="col">
 <h2>Drums</h2>
 <p>Writes random beats to the chosen drum patterns. The FM-1 takes all 8 patterns at once, so <b>patterns you don't choose are cleared</b>, along with any parameter locks. The kit and its sounds stay as they are.</p>
 <label>Patterns (e.g. 1-8 or 1,2,5) <input id="dpats" value="1-8"></label>
@@ -65,6 +74,8 @@ Genres follow the names in the SHRUB editor's RND BASS menu; the patterns are th
 </fieldset>
 <button id="dgo">Generate &amp; send drums</button>
 <pre id="dlog"></pre>
+</section>
+</div>
 
 <script>
 // SHRUB (M-VAVE FM-1): put a random 303-style bassline on lane 1 of SHRUB sequences, straight over Web MIDI SysEx.
